@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Instalar Pester y PSScriptAnalyzer
+        shell: pwsh
+        run: |
+          Install-Module Pester -MinimumVersion 5.5 -Force -SkipPublisherCheck -Scope CurrentUser
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+
+      - name: Análisis estático (PSScriptAnalyzer)
+        shell: pwsh
+        run: |
+          $r = Invoke-ScriptAnalyzer -Path . -Recurse -Settings ./PSScriptAnalyzerSettings.psd1
+          $r | Format-Table -AutoSize
+          if ($r | Where-Object Severity -eq 'Error') { throw 'PSScriptAnalyzer encontró errores' }
+
+      - name: Pruebas (Pester)
+        shell: pwsh
+        run: Invoke-Pester ./tests -CI -Output Detailed
+
+      - name: Auditoría real en PowerShell 7
+        shell: pwsh
+        run: |
+          pwsh -NoProfile -File ./Invoke-WritablePathAudit.ps1 -OutputPath ./salida/pwsh7
+          $code = $LASTEXITCODE
+          Write-Host "Código de salida: $code (1 o 2 significan hallazgos; no rompe el CI)"
+          exit 0
+
+      - name: Auditoría real en Windows PowerShell 5.1
+        shell: powershell
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File ./Invoke-WritablePathAudit.ps1 -OutputPath ./salida/ps51
+          $code = $LASTEXITCODE
+          Write-Host "Código de salida: $code (1 o 2 significan hallazgos; no rompe el CI)"
+          exit 0
+
+      - name: Guardar informes
+        uses: actions/upload-artifact@v7
+        with:
+          name: informe-writable-path
+          path: ./salida
